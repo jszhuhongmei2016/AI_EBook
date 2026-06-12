@@ -1,0 +1,103 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../server/generated/prisma"
+}
+
+datasource db {
+  // 本地开发用 sqlite，生产环境切换回 cockroachdb
+  provider = "sqlite"
+}
+
+// ===== 孩子档案 =====
+model ChildProfile {
+  id               String   @id @default(cuid())
+  userId           String   // 来自 new-API 的用户 ID
+  nickname         String   // 大宝 / 二宝 / 自定义昵称
+  age              Int?
+  gender           String?  // male / female / other
+  photoKey         String?  // 真实照片 key（仅本地存储，绝不发给 AI）
+  cartoonAvatarKey String?  // 卡通头像 key（由外貌描述生图生成）
+  avatarDesc       String?  // 外貌文字描述："黑色短发，大圆眼，白皮肤" 用于 AI 生图，不含真实人脸
+  isPrivate        Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  stories   StoryChild[]
+
+  @@index([userId])
+}
+
+// ===== 故事 =====
+model Story {
+  id          String    @id @default(cuid())
+  userId      String
+  title       String
+  theme       String    // 用户输入："小猫迷路了"
+  lang        String    @default("zh")
+  artStyle    String    @default("watercolor")  // ArtStyleKey
+  // 发布状态
+  status      String    @default("draft")       // draft | pending | published | rejected
+  visibility  String    @default("private")     // private | public | open
+  viewCount   Int       @default(0)
+  likeCount   Int       @default(0)
+  publishedAt DateTime?
+  reviewNote  String?   // AI 审核意见（审核拒绝时的说明）
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  nodes     StoryNode[]
+  children  StoryChild[]
+  likes     StoryLike[]
+
+  @@index([userId])
+  @@index([status, visibility, publishedAt])
+  @@index([likeCount])
+}
+
+// 故事 <-> 孩子 多对多关联
+model StoryChild {
+  storyId  String
+  childId  String
+
+  story    Story        @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  child    ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, childId])
+}
+
+// 故事点赞（每用户每故事一次）
+model StoryLike {
+  id        String   @id @default(cuid())
+  storyId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([storyId])
+}
+
+// ===== 故事节点（分支树）=====
+model StoryNode {
+  id              String   @id @default(cuid())
+  storyId         String
+  parentNodeId    String?
+  parentChoice    String?  // 触发此节点的选项文字
+  storyText       String   // 故事正文
+  sceneDesc       String   // 场景描述（英文，用于AI生图）
+  illustrationUrl String?  // 生成的插图 URL
+  choices         Json     // StoryChoice[]
+  isEnding        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  story    Story      @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  parent   StoryNode? @relation("NodeTree", fields: [parentNodeId], references: [id])
+  children StoryNode[] @relation("NodeTree")
+
+  @@index([storyId])
+  @@index([parentNodeId])
+}
